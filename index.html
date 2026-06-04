@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>瀟湘八景 - 拼圖挑戰</title>
+    <style>
+        body {
+            background-color: #1c1b18; /* 典雅的深焦墨色 */
+            color: #e6dfd3;            /* 柔和的古風宣紙白 */
+            font-family: "Noto Serif TC", "Songti TC", "微軟正黑體", "標楷體", serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            letter-spacing: 1px;
+            margin: 0;
+            height: 100vh;
+            justify-content: center;
+            box-sizing: border-box;
+        }
+
+        #header {
+            display: flex;
+            justify-content: space-between;
+            width: 800px;
+            margin-bottom: 25px;
+            align-items: center;
+            border-bottom: 1px solid #4a4435;
+            padding-bottom: 15px;
+        }
+
+        h2 {
+            font-size: 28px;
+            font-weight: 500;
+            color: #dfcaa7; /* 淡淡的古卷金 */
+            margin: 0;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+        }
+
+        #timer {
+            font-size: 22px;
+            font-weight: bold;
+            color: #d96a6a; /* 硃砂紅 */
+            font-variant-numeric: tabular-nums;
+        }
+
+        #game-board {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            grid-template-rows: repeat(2, 1fr);
+            gap: 3px;
+            width: 800px;
+            height: 400px;
+            background-color: #2c2923;
+            border: 3px solid #4a4435;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.7);
+        }
+
+        .piece {
+            width: 100%;
+            height: 100%;
+            background-size: 600% 100%;
+            cursor: grab;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .piece:hover {
+            filter: brightness(1.1);
+        }
+
+        .piece:active {
+            cursor: grabbing;
+        }
+
+        .dragging {
+            opacity: 0.4;
+            transform: scale(0.95);
+        }
+        
+        button {
+            padding: 8px 24px;
+            font-size: 16px;
+            font-family: inherit;
+            cursor: pointer;
+            background-color: #5c6b53; /* 竹葉青 */
+            color: #e6dfd3;
+            border: 1px solid #738469;
+            border-radius: 3px;
+            transition: all 0.2s;
+        }
+
+        button:hover {
+            background-color: #6e8063;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+        }
+
+        /* --- 新增：畫面中央提示通知效果 (Overlay Modal) --- */
+        #result-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background-color: rgba(20, 19, 17, 0.85); /* 半透明墨色遮罩 */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.4s ease;
+        }
+
+        /* 激活狀態 */
+        #result-overlay.show {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        #result-content {
+            background-color: #2c2923;
+            border: 2px solid #dfcaa7;
+            padding: 40px 60px;
+            text-align: center;
+            border-radius: 4px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.9);
+            transform: scale(0.9);
+            transition: transform 0.4s ease;
+        }
+
+        #result-overlay.show #result-content {
+            transform: scale(1);
+        }
+
+        #result-title {
+            font-size: 32px;
+            margin-top: 0;
+            margin-bottom: 15px;
+            font-weight: bold;
+        }
+
+        #result-desc {
+            font-size: 18px;
+            color: #c4bcae;
+            margin-bottom: 30px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="header">
+        <h2>瀟湘八景圖</h2>
+        <div id="timer">時間: 80</div>
+        <button id="start-btn">開始挑戰</button>
+    </div>
+
+    <div id="game-board"></div>
+
+    <div id="result-overlay">
+        <div id="result-content">
+            <div id="result-title"></div>
+            <div id="result-desc"></div>
+            <button id="overlay-btn">重啟挑戰</button>
+        </div>
+    </div>
+
+    <script>
+        const board = document.getElementById('game-board');
+        const timerDisplay = document.getElementById('timer');
+        const startBtn = document.getElementById('start-btn');
+        
+        // 取得彈出視窗元件
+        const overlay = document.getElementById('result-overlay');
+        const resultTitle = document.getElementById('result-title');
+        const resultDesc = document.getElementById('result-desc');
+        const overlayBtn = document.getElementById('overlay-btn');
+        
+        const COLS = 6;
+        const ROWS = 2;
+        const TOTAL_PIECES = COLS * ROWS;
+        let timeRemaining = 80;
+        let timerId = null;
+        let isGameActive = false;
+        
+        let draggedPiece = null;
+
+        function initGame() {
+            board.innerHTML = '';
+            let pieces = [];
+
+            for (let i = 0; i < TOTAL_PIECES; i++) {
+                const piece = document.createElement('div');
+                piece.classList.add('piece');
+                piece.draggable = true;
+                
+                // 讀取圖片 (前 6 塊左圖，後 6 塊右圖)
+                const isLeftImage = i < 6;
+                piece.style.backgroundImage = isLeftImage ? "url('Left.png')" : "url('Right.png')";
+                
+                const xPos = (i % 6) * 20; 
+                piece.style.backgroundPosition = `${xPos}% 0%`;
+
+                piece.dataset.correctPos = i;
+                piece.dataset.currentPos = i;
+
+                piece.addEventListener('dragstart', dragStart);
+                piece.addEventListener('dragover', dragOver);
+                piece.addEventListener('drop', drop);
+                piece.addEventListener('dragend', dragEnd);
+
+                pieces.push(piece);
+            }
+
+            pieces.sort(() => Math.random() - 0.5);
+
+            pieces.forEach((piece, index) => {
+                piece.dataset.currentPos = index;
+                board.appendChild(piece);
+            });
+        }
+
+        function dragStart(e) {
+            if (!isGameActive) {
+                e.preventDefault();
+                return;
+            }
+            draggedPiece = this;
+            setTimeout(() => this.classList.add('dragging'), 0);
+        }
+
+        function dragOver(e) {
+            e.preventDefault();
+        }
+
+        function drop(e) {
+            e.preventDefault();
+            if (this === draggedPiece || !isGameActive) return;
+
+            const pos1 = parseInt(draggedPiece.dataset.currentPos);
+            const pos2 = parseInt(this.dataset.currentPos);
+
+            if (isAdjacent(pos1, pos2)) {
+                swapDOM(draggedPiece, this);
+                checkWin();
+            }
+        }
+
+        function dragEnd() {
+            this.classList.remove('dragging');
+            draggedPiece = null;
+        }
+
+        function isAdjacent(pos1, pos2) {
+            const row1 = Math.floor(pos1 / COLS);
+            const col1 = pos1 % COLS;
+            const row2 = Math.floor(pos2 / COLS);
+            const col2 = pos2 % COLS;
+
+            const rowDiff = Math.abs(row1 - row2);
+            const colDiff = Math.abs(col1 - col2);
+
+            return (rowDiff === 1 && colDiff === 0) || (rowDiff === 0 && colDiff === 1);
+        }
+
+        function swapDOM(nodeA, nodeB) {
+            const parent = nodeA.parentNode;
+            const siblingA = nodeA.nextSibling === nodeB ? nodeA : nodeA.nextSibling;
+            
+            nodeB.parentNode.insertBefore(nodeA, nodeB);
+            parent.insertBefore(nodeB, siblingA);
+
+            const tempPos = nodeA.dataset.currentPos;
+            nodeA.dataset.currentPos = nodeB.dataset.currentPos;
+            nodeB.dataset.currentPos = tempPos;
+        }
+
+        // --- 核心邏輯：控制顯示中央提示視窗 ---
+        function showResult(isSuccess) {
+            if (isSuccess) {
+                resultTitle.innerText = "美景再現 ‧ 挑戰成功";
+                resultTitle.style.color = "#dfcaa7"; // 古卷金
+                resultDesc.innerText = `妙手還原瀟湘山水，所費時間甚短，尚餘 ${timeRemaining} 秒。`;
+            } else {
+                resultTitle.innerText = "時不我予 ‧ 挑戰失敗";
+                resultTitle.style.color = "#d96a6a"; // 硃砂紅
+                resultDesc.innerText = "限時八十秒已過，未能參透畫卷之妙。";
+            }
+            overlay.classList.add('show'); // 顯示中央視窗
+        }
+
+        function checkWin() {
+            const pieces = Array.from(board.children);
+            const isWin = pieces.every(piece => piece.dataset.correctPos === piece.dataset.currentPos);
+
+            if (isWin) {
+                clearInterval(timerId);
+                isGameActive = false;
+                // 稍微延遲讓最後一塊拼圖完成動畫後再跳出
+                setTimeout(() => showResult(true), 300);
+            }
+        }
+
+        function startGame() {
+            clearInterval(timerId);
+            overlay.classList.remove('show'); // 開始遊戲時隱藏中央視窗
+            
+            timeRemaining = 80;
+            isGameActive = true;
+            timerDisplay.innerText = `時間: ${timeRemaining}`;
+            timerDisplay.style.color = "#ff4757";
+
+            initGame();
+
+            timerId = setInterval(() => {
+                timeRemaining--;
+                timerDisplay.innerText = `時間: ${timeRemaining}`;
+                
+                if (timeRemaining <= 0) {
+                    clearInterval(timerId);
+                    isGameActive = false;
+                    timerDisplay.innerText = "時間到！";
+                    showResult(false); // 時間到觸發失敗
+                }
+            }, 1000);
+        }
+
+        startBtn.addEventListener('click', startGame);
+        overlayBtn.addEventListener('click', startGame); // 彈出視窗內的按鈕也能直接重開
+        
+        initGame();
+    </script>
+</body>
+</html>
